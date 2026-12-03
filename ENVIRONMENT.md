@@ -126,6 +126,32 @@ use a real `.py` file. This cost one full capsule run.
 | oneMKL | 2026.0.0 |
 | vLLM | 0.30.0 **XPU wheel** + vllm_xpu_kernels 0.1.14.1 |
 
+### Target stack, 2026-12-03 (from vLLM v0.34.0 `requirements/xpu.txt`; NOT yet run on the B70)
+
+The table above is what was verified on 2026-09-27. These are the pins vLLM's own XPU requirements file asks for at the
+newest release (v0.34.0, 2026-11-16). Treat every row as unverified until the post-install check below passes on the box.
+
+| Field | Verified 2026-09-27 | Target |
+|---|---|---|
+| vLLM | 0.30.0+xpu | 0.34.0+xpu (release asset `vllm-0.34.0+xpu-cp38-abi3-manylinux_2_34_x86_64.whl`) |
+| torch | 2.13.0+xpu | 2.15.0 (pytorch xpu index) |
+| triton | 3.7.2+xpu | 3.9.0+xpu (wheels.vllm.ai/xpu) |
+| vllm_xpu_kernels | 0.1.14.1 (0.1.15.4 after the F-008 upgrade) | 0.1.17 (vLLM's pin; the kernels repo has 0.1.18 and 0.1.18.1 out) |
+| Python | 3.12.12 | 3.12 |
+
+The kernels pin now comes from a different index than before: `https://vllm-project.github.io/vllm-xpu-kernels/whl`
+(PyPI stops at 0.1.16.4). vLLM 0.34.0 also wants `auto_round_lib==0.16.0` and `numba==0.65.0`.
+
+```bash
+uv venv --python 3.12 /mnt/ssd/b70-venv-034
+uv pip install --python /mnt/ssd/b70-venv-034/bin/python torch==2.15.0 torchvision torchaudio   --index-url https://download.pytorch.org/whl/xpu
+uv pip install --python /mnt/ssd/b70-venv-034/bin/python   "https://github.com/vllm-project/vllm/releases/download/v0.34.0/vllm-0.34.0+xpu-cp38-abi3-manylinux_2_34_x86_64.whl"   "vllm_xpu_kernels==0.1.17"   --extra-index-url https://download.pytorch.org/whl/xpu   --extra-index-url https://wheels.vllm.ai/xpu/   --extra-index-url https://vllm-project.github.io/vllm-xpu-kernels/whl   --index-strategy unsafe-best-match
+```
+
+Build the new venv next to the old one (`b70-venv` stays as the rollback), then repeat the post-install verification
+and the `current_platform` / no-nvidia checks below with the new path. Re-run capsules 010 to 019 against it: several of
+their findings (XPU graph gate, hostalloc pool, empty_cache hang) were pinned to torch 2.13.0 and may be fixed or changed.
+
 ### CRITICAL: `pip install vllm` gives you the CUDA build
 
 **The default `vllm==0.30.0` on PyPI is the CUDA wheel.** Installing it into an

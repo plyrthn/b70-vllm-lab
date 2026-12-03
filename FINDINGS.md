@@ -715,3 +715,40 @@ merely compare its result.
 before writing a patch just saved a B70 slot and a duplicate PR. The first
 instance was XPU-graph-defaults (already merged as #51600). Check
 `issues *and* open PRs *and* recent merges before implementing anything.
+
+
+---
+
+## F-017 — Runaway thinking at long context comes from the default `reasoning_effort`
+
+**Status:** root-caused and fixed in a serving setup (Qwen3.8-27B, 4-bit weights, MTP, B70, vLLM 0.26 to 0.32 forks).
+
+A coding agent at about 120k tokens of context got `2026!2026!...` for minutes. The engine log showed one request, no concurrency,
+and every MTP draft token accepted (acceptance 1.000, mean length 4.00), which is what a perfectly predictable loop looks like.
+
+The agent sent no sampling and no thinking settings, so the server defaults applied: thinking on, and the model chat template's
+`reasoning_effort` default of `xhigh`. At xhigh, 4 of 15 long-context runs and 3 of 8 code tasks never finished thinking
+(about 50k characters of thinking, no answer). Setting the server default with
+`--default-chat-template-kwargs '{"reasoning_effort":"medium"}'` removed every token-limit hit (long-context 8/10 to 10/10,
+code 15/16, up from 5/8 with 3 limit hits). A request's own `chat_template_kwargs` still win.
+
+Tried and not shipped: `repetition_penalty` 1.05 (code 13/16 against 16/16, vLLM counts the whole prompt so identifiers get punished).
+Still open: when thinking walks hundreds of random hex strings the model sometimes emits end-of-sequence mid-hash and the answer is empty.
+
+---
+
+## F-018 — MTP changes the output and costs correctness; measure the speculative-token count
+
+**Status:** measured, partly suspected.
+
+`!!!!` output at high context came from MTP together with async scheduling (vllm#53919); `--no-async-scheduling` removed it.
+On code tasks decoded greedily, speculative decoding does not give the same text as no speculation:
+
+| setting | decode t/s | identical to no-MTP | agreement | code tests |
+|---|---|---|---|---|
+| no MTP | 26.9 | base | base | 8/8 |
+| spec=1 | 42.2 | 9/16 | 83% | 8/8 |
+
+Thinking-on code runs showed 6 `SyntaxError`s in about 64 MTP generations against 0 in 16 without it (n is too small to call).
+Method worth reusing: run the same prompts at temperature 0 with MTP off and on, and diff. `tools/loopcheck.py` is the
+repetition detector we used to grade long generations.
